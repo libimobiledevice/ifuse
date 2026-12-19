@@ -34,6 +34,7 @@
 #include <unistd.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <pthread.h>
 
 #define AFC_SERVICE_NAME "com.apple.afc"
 #define AFC2_SERVICE_NAME "com.apple.afc2"
@@ -313,25 +314,58 @@ static int ifuse_create(const char *path, mode_t mode, struct fuse_file_info *fi
 	return ifuse_open(path, fi);
 }
 
+/*
+ * The AFC file position is shared state on the device, and FUSE may call
+ * ifuse_read()/ifuse_write() concurrently for the same file handle (e.g. for
+ * parallel readahead). A seek followed by a read or write is therefore not
+ * atomic and has to be serialized, otherwise another thread can move the
+ * position in between and data ends up at the wrong offset.
+ */
+static pthread_mutex_t afc_seek_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+#ifdef HAVE_AFC_FILE_READ_WITH_OFFSET
+/* cleared once the device tells us it does not support positional reads */
+static int afc_read_with_offset_supported = 1;
+#endif
+
 static int ifuse_read(const char *path, char *buf, size_t size, off_t offset, struct fuse_file_info *fi)
 {
 	uint32_t bytes = 0;
+	uint32_t n = 0;
 	afc_client_t afc = fuse_get_context()->private_data;
+	afc_error_t err;
 
 	if (size == 0)
 		return 0;
 
-	afc_error_t err = afc_file_seek(afc, fi->fh, offset, SEEK_SET);
-	if (err != AFC_E_SUCCESS) {
-		int res = get_afc_error_as_errno(err);
-		return -res;
+#ifdef HAVE_AFC_FILE_READ_WITH_OFFSET
+	if (afc_read_with_offset_supported) {
+		do {
+			err = afc_file_read_with_offset(afc, fi->fh, offset + bytes, buf + bytes, size - bytes, &n);
+			bytes += n;
+		} while (err == AFC_E_SUCCESS && n > 0 && bytes < size);
+		if (err == AFC_E_SUCCESS)
+			return bytes;
+		if (err != AFC_E_UNKNOWN_PACKET_TYPE && err != AFC_E_OP_NOT_SUPPORTED)
+			return -get_afc_error_as_errno(err);
+		/* not supported by this device, fall back to seek + read */
+		afc_read_with_offset_supported = 0;
+		bytes = 0;
 	}
+#endif
 
-	err = afc_file_read(afc, fi->fh, buf, size, &bytes);
-	if (err != AFC_E_SUCCESS) {
-		int res = get_afc_error_as_errno(err);
-		return -res;
+	pthread_mutex_lock(&afc_seek_mutex);
+	err = afc_file_seek(afc, fi->fh, offset, SEEK_SET);
+	while (err == AFC_E_SUCCESS && bytes < size) {
+		err = afc_file_read(afc, fi->fh, buf + bytes, size - bytes, &n);
+		if (n == 0)
+			break;
+		bytes += n;
 	}
+	pthread_mutex_unlock(&afc_seek_mutex);
+
+	if (err != AFC_E_SUCCESS)
+		return -get_afc_error_as_errno(err);
 
 	return bytes;
 }
@@ -344,17 +378,14 @@ static int ifuse_write(const char *path, const char *buf, size_t size, off_t off
 	if (size == 0)
 		return 0;
 
+	pthread_mutex_lock(&afc_seek_mutex);
 	afc_error_t err = afc_file_seek(afc, fi->fh, offset, SEEK_SET);
-	if (err != AFC_E_SUCCESS) {
-		int res = get_afc_error_as_errno(err);
-		return -res;
-	}
+	if (err == AFC_E_SUCCESS)
+		err = afc_file_write(afc, fi->fh, buf, size, &bytes);
+	pthread_mutex_unlock(&afc_seek_mutex);
 
-	err = afc_file_write(afc, fi->fh, buf, size, &bytes);
-	if (err != AFC_E_SUCCESS) {
-		int res = get_afc_error_as_errno(err);
-		return -res;
-	}
+	if (err != AFC_E_SUCCESS)
+		return -get_afc_error_as_errno(err);
 
 	return bytes;
 }

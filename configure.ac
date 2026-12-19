@@ -23,6 +23,16 @@ PKG_CHECK_MODULES(libimobiledevice, libimobiledevice-1.0 >= 1.4.0)
 PKG_CHECK_MODULES(libfuse, fuse3 >= 3.0.0)
 PKG_CHECK_MODULES(libplist, libplist-2.0 >= 2.3.0)
 
+# Positional AFC reads (AFC_OP_FILE_READ_OFFSET) are not available in
+# libimobiledevice 1.4.0, so only use them if the library has them.
+CACHED_CFLAGS="$CFLAGS"
+CACHED_LIBS="$LIBS"
+CFLAGS="$CFLAGS $libimobiledevice_CFLAGS"
+LIBS="$LIBS $libimobiledevice_LIBS"
+AC_CHECK_FUNCS([afc_file_read_with_offset])
+CFLAGS="$CACHED_CFLAGS"
+LIBS="$CACHED_LIBS"
+
 # Checks for header files.
 AC_CHECK_HEADERS([stdint.h stdlib.h string.h])
 

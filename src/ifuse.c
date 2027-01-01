@@ -357,6 +357,7 @@ static int ifuse_read(const char *path, char *buf, size_t size, off_t offset, st
 	pthread_mutex_lock(&afc_seek_mutex);
 	err = afc_file_seek(afc, fi->fh, offset, SEEK_SET);
 	while (err == AFC_E_SUCCESS && bytes < size) {
+		n = 0;
 		err = afc_file_read(afc, fi->fh, buf + bytes, size - bytes, &n);
 		if (n == 0)
 			break;
@@ -373,6 +374,7 @@ static int ifuse_read(const char *path, char *buf, size_t size, off_t offset, st
 static int ifuse_write(const char *path, const char *buf, size_t size, off_t offset, struct fuse_file_info *fi)
 {
 	uint32_t bytes = 0;
+	uint32_t n = 0;
 	afc_client_t afc = fuse_get_context()->private_data;
 
 	if (size == 0)
@@ -380,8 +382,13 @@ static int ifuse_write(const char *path, const char *buf, size_t size, off_t off
 
 	pthread_mutex_lock(&afc_seek_mutex);
 	afc_error_t err = afc_file_seek(afc, fi->fh, offset, SEEK_SET);
-	if (err == AFC_E_SUCCESS)
-		err = afc_file_write(afc, fi->fh, buf, size, &bytes);
+	while (err == AFC_E_SUCCESS && bytes < size) {
+		n = 0;
+		err = afc_file_write(afc, fi->fh, buf + bytes, size - bytes, &n);
+		if (n == 0)
+			break;
+		bytes += n;
+	}
 	pthread_mutex_unlock(&afc_seek_mutex);
 
 	if (err != AFC_E_SUCCESS)

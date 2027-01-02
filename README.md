@@ -114,6 +114,15 @@ module first and to ensure that you are a member of the `fuse` group:
 
   Note: For macFUSE to work, you need to allow the macFUSE system extension in *Settings* -> *Privacy & Security* -> *Security*. Note that changes will require a system restart.
 
+  Note: If `configure` cannot find FUSE, make sure `PKG_CONFIG_PATH` includes the directory that contains `fuse3.pc`, e.g. `export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig:$PKG_CONFIG_PATH`.
+
+  Alternatively, you can use [fuse-t](https://github.com/macos-fuse-t/fuse-t) instead of macFUSE. It does not require a kernel extension.
+  Install it with `brew install macos-fuse-t/homebrew-cask/fuse-t`.
+
+  Note: Do not install fuse-t alongside macFUSE, as both install their headers and `.pc` files into `/usr/local`.
+
+  Note: When mounting with fuse-t, macOS asks whether your terminal app may access network volumes. Allow it, or enable *Network Volumes* for your terminal app in *Settings* -> *Privacy & Security* -> *Files & Folders*.
+
 
 ### Configuring the source tree
 

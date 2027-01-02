@@ -20,7 +20,7 @@ LT_INIT
 
 # Checks for libraries.
 PKG_CHECK_MODULES(libimobiledevice, libimobiledevice-1.0 >= 1.4.0)
-PKG_CHECK_MODULES(libfuse, fuse3 >= 3.0.0)
+PKG_CHECK_MODULES(libfuse, fuse3)
 PKG_CHECK_MODULES(libplist, libplist-2.0 >= 2.3.0)
 
 # Positional AFC reads (AFC_OP_FILE_READ_OFFSET) are not available in
